@@ -157,11 +157,11 @@ const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
 const DAY=864e5;
 const U={piece:'قطعة',kg:'كغ',carton:'كرتون',box:'علبة'};
 const REASONS=['تلف أو عفن','انتهاء صلاحية','كسر أو سقوط','فقد أو سرقة','أخذ بإذن صاحب المحل','أخرى'];
-const MT={expense:'مصروف للمحل',advance:'سلفة أو مسحوب بإذن',in:'نقد أُضيف للصندوق',goods:'شراء بضاعة'};
+const MT={expense:'مصروف للمحل',advance:'سلفة أو مسحوب بإذن',in:'نقد أُضيف للصندوق',goods:'شراء بضاعة',partner:'مسحوب شريك'};
 
 /* ---------- الحالة والحفظ ---------- */
 const KEY='daftar-almahal-v1';
-const blank=()=>({v:2,settings:{shop:'محلي',currency:'',basis:'sell',metal:'gold',metalPrice:0,hawlStart:'',cash:0,otherDebtsIn:0,shopDebts:0,cashBase:null,theme:'emerald',watchWords:'',lastBackup:0,stocktake:null},products:[],sales:[],spoils:[],purchases:[],debts:[],moves:[],closes:[],checks:{date:'',done:{}}});
+const blank=()=>({v:2,settings:{shop:'محلي',currency:'',basis:'sell',metal:'gold',metalPrice:0,hawlStart:'',cash:0,otherDebtsIn:0,shopDebts:0,cashBase:null,theme:'emerald',watchWords:'',lastBackup:0,stocktake:null},products:[],sales:[],spoils:[],purchases:[],debts:[],moves:[],closes:[],partners:{on:false,kind:'inan',since:0,zbasis:'ent',list:[],hist:[]},checks:{date:'',done:{}}});
 let S=blank();
 const money=n=>fmt(n)+(S.settings.currency?' '+esc(S.settings.currency):'');
 const mt=n=>fmt(n)+(S.settings.currency?' '+S.settings.currency:'');
@@ -695,6 +695,7 @@ function viewRep(){
   const P=[['today','اليوم'],['week','7 أيام'],['month','هذا الشهر'],['all','الكل']];
   let h='<div class="pad">'+reminderCard(todayReminder())+'<div class="chips" style="margin-top:0">'+P.map(x=>'<button class="chip'+(period===x[0]?' on':'')+'" onclick="setPeriod(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div>';
   h+='<div class="panel"><h3>صافي الربح</h3><div class="big '+(st.net>=0?'pos':'neg')+'">'+money(st.net)+'</div><div class="kv"><span>المبيعات ('+st.sales.length+' عملية)</span><b>'+money(st.rev)+'</b></div>'+(st.disc>0?'<div class="kv"><span>منها خصومات مُنحت للزبائن</span><b>'+money(st.disc)+'</b></div>':'')+'<div class="kv"><span>تكلفة البضاعة المباعة</span><b>'+money(st.cogs)+'</b></div><div class="kv"><span>التالف والفاقد</span><b class="'+(st.loss>0?'neg':'')+'">'+money(st.loss)+'</b></div><div class="kv"><span>مصروفات المحل</span><b>'+money(st.exp)+'</b></div>'+(st.rev>0&&st.loss>0?'<p class="hint">التالف والفاقد يساوي '+fmt(st.loss/st.rev*100,1)+'% من المبيعات.</p>':'')+'</div>';
+  h+=partnersPanel();
   if(st.sp.length){
     const by={};st.sp.forEach(s=>{by[s.reason]=(by[s.reason]||0)+s.qty*s.cost});
     h+='<div class="panel"><h3>التالف والفاقد حسب السبب</h3>'+Object.keys(by).map(k=>'<div class="kv"><span>'+esc(k)+'</span><b>'+money(by[k])+'</b></div>').join('')+'</div>';
@@ -759,6 +760,138 @@ function ownerReport(kind){
   shareText('تقرير '+(S.settings.shop||'المحل'),L.join('\n'));
 }
 
+/* ---------- الشركاء وتوزيع الأرباح ---------- */
+const PK={inan:'شركة عنان (مال من الشريكين)',mud:'مضاربة (مال من واحد وعمل من الآخر)'};
+let PT=[],ptKind='inan',ptSince='';
+function dateStr(ts){const n=new Date(ts);return n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0')}
+const pOn=()=>!!(S.partners&&S.partners.on&&S.partners.list.length>=2);
+function pCalc(){
+  const P=S.partners,from=P.since||0,st=stats(from),net=r2(st.net),tc=sum(P.list,x=>x.capital);
+  const rows=P.list.map(x=>{
+    const cp=tc>0?x.capital/tc:0;
+    const share=net>=0?r2(net*x.pct/100):r2(net*cp);
+    const wd=r2(sum(S.moves.filter(m=>m.type==='partner'&&m.pid===x.id&&m.ts>=from),m=>m.amount));
+    return{p:x,cp,share,wd,left:r2(share-wd)};
+  });
+  return{from,st,net,tc,rows};
+}
+function partnersPanel(){
+  const P=S.partners;
+  if(!pOn())return '<div class="panel"><h3>الشركاء</h3><p class="hint" style="margin-top:0">إن كان معك شريك في المحل فحدّد رأس مال كل واحد ونسبته من الربح، ليحسب التطبيق حصة كل شريك.</p><button class="btn ghost block" onclick="partnersSetup()">إعداد الشركاء</button></div>';
+  const c=pCalc();
+  let h='<div class="panel"><h3>الشركاء وتوزيع الأرباح</h3><p class="hint" style="margin-top:0">'+PK[P.kind]+' | منذ '+(c.from?dt(c.from):'البداية')+'</p>';
+  h+='<div class="kv"><span>صافي '+(c.net>=0?'الربح':'الخسارة')+' منذ بداية الفترة</span><b class="'+(c.net>=0?'pos':'neg')+'">'+money(c.net)+'</b></div>';
+  c.rows.forEach(r=>{
+    h+='<div style="border-top:1px dashed var(--line);margin-top:10px;padding-top:8px"><b style="font-size:17px">'+esc(r.p.name)+'</b><div class="hint" style="margin-top:2px">رأس ماله '+money(r.p.capital)+' ('+fmt(r.cp*100,1)+'% من رأس المال) | نسبته من الربح '+fmt(r.p.pct,1)+'%</div>';
+    h+='<div class="kv"><span>'+(c.net>=0?'حصته من الربح':'حصته من الخسارة')+'</span><b class="'+(r.share>=0?'pos':'neg')+'">'+money(r.share)+'</b></div>';
+    h+='<div class="kv"><span>المسحوب</span><b>'+money(r.wd)+'</b></div><div class="kv"><span>المتبقي له</span><b>'+money(r.left)+'</b></div>';
+    h+='<div class="chips" style="margin-top:4px"><button class="chip sm" onclick="pDrawSheet(\''+r.p.id+'\')">تسجيل مسحوب</button><button class="chip sm" onclick="pCapSheet(\''+r.p.id+'\')">زيادة رأس المال</button></div></div>';
+  });
+  h+='<div class="menu" style="margin-top:14px"><button class="btn ghost" onclick="partnersReport()">تقرير الشركاء</button><button class="btn ghost" onclick="partnersSettle()">تسوية الفترة وبدء فترة جديدة</button><button class="btn ghost" onclick="partnersSetup()">تعديل الشركاء</button></div>';
+  if(P.hist&&P.hist.length){const l=P.hist[P.hist.length-1];h+='<p class="hint">آخر تسوية: '+dt(l.ts)+' (صافي '+mt(l.net)+')</p>'}
+  return h+'<p class="hint">الربح يُوزَّع بالنسبة المتفق عليها من الربح الفعلي (بعد خصم المصروفات والتالف) وليس مبلغاً ثابتاً مضموناً، والخسارة تُوزَّع بقدر رأس المال. اكتبوا اتفاقكم، وراجعوا أهل العلم فيما يشكل عليكم. والله أعلم.</p></div>';
+}
+function partnersSetup(){
+  const P=S.partners;
+  PT=(P.list&&P.list.length?P.list:[{id:uid(),name:'',capital:0,pct:50},{id:uid(),name:'',capital:0,pct:50}]).map(x=>Object.assign({},x));
+  ptKind=P.kind||'inan';
+  ptSince=P.since?dateStr(P.since):todayStr();
+  sheet('<h2>الشركاء</h2><div class="chips" id="pt_k"></div><p class="hint" id="pt_kh"></p><label class="f">تاريخ بداية الشراكة (تُحسب الأرباح منه)</label><input type="date" class="in" value="'+ptSince+'" oninput="ptSince=this.value"><div id="pt_rows"></div><div class="two" style="margin-top:10px"><button class="chip" onclick="ptAdd()">+ شريك</button><button class="chip" onclick="ptByCap()">النسبة بقدر رأس المال</button></div><p class="hint" id="pt_sum"></p><button class="btn block" onclick="ptSave()">حفظ</button>'+(pOn()?'<button class="btn ghost block" onclick="ptOff()">إلغاء الشراكة</button>':''));
+  drawPT();
+}
+function drawPT(){
+  $('#pt_k').innerHTML=Object.keys(PK).map(k=>'<button class="chip'+(ptKind===k?' on':'')+'" onclick="ptKindSet(\''+k+'\')">'+PK[k]+'</button>').join('');
+  $('#pt_kh').textContent=ptKind==='inan'?'كل شريك يضع مالاً، وقد يعمل أحدهما أو كلاهما. الربح بالنسبة المتفق عليها، والخسارة بقدر رأس مال كل شريك.':'صاحب المال يضع المال والعامل يعمل بجهده، فاجعل رأس مال العامل 0. الربح بالنسبة المتفق عليها، والخسارة على صاحب المال ما لم يقصّر العامل أو يتعدَّ.';
+  $('#pt_rows').innerHTML=PT.map((x,i)=>'<div class="panel" style="margin-top:8px"><label class="f" style="margin-top:0">اسم الشريك</label><input class="in" value="'+esc(x.name)+'" oninput="PT['+i+'].name=this.value"><div class="two"><div><label class="f">رأس ماله</label><input class="in" inputmode="decimal" value="'+(x.capital||'')+'" oninput="PT['+i+'].capital=num(this.value)"></div><div><label class="f">نسبته من الربح %</label><input class="in" inputmode="decimal" value="'+(x.pct||'')+'" oninput="PT['+i+'].pct=num(this.value);ptSum()"></div></div>'+(PT.length>2?'<button class="x" style="font-size:15px" onclick="ptDel('+i+')">حذف الشريك</button>':'')+'</div>').join('');
+  ptSum();
+}
+function ptSum(){
+  const t=sum(PT,x=>x.pct),e=$('#pt_sum');if(!e)return;
+  e.innerHTML='مجموع النسب: <b class="'+(Math.abs(t-100)<0.01?'pos':'neg')+'">'+fmt(t,2)+'%</b> (يجب أن يساوي 100%)';
+}
+function ptKindSet(k){ptKind=k;drawPT()}
+function ptAdd(){if(PT.length>=6){toast('الحد الأعلى ستة شركاء');return}PT.push({id:uid(),name:'',capital:0,pct:0});drawPT()}
+function ptDel(i){PT.splice(i,1);drawPT()}
+function ptByCap(){
+  const tc=sum(PT,x=>x.capital);
+  if(tc<=0){toast('اكتب رأس مال الشركاء أولاً');return}
+  let left=100;
+  PT.forEach((x,i)=>{if(i<PT.length-1){x.pct=r2(x.capital/tc*100);left=r2(left-x.pct)}else x.pct=left});
+  drawPT();
+}
+function ptSave(){
+  const l=PT.map(x=>({id:x.id,name:(x.name||'').trim(),capital:r2(Math.max(0,x.capital||0)),pct:r2(x.pct||0)}));
+  if(l.length<2){toast('أضف شريكين على الأقل');return}
+  if(l.some(x=>!x.name)){toast('اكتب اسم كل شريك');return}
+  if(Math.abs(sum(l,x=>x.pct)-100)>0.01){toast('مجموع النسب يجب أن يساوي 100%');return}
+  if(sum(l,x=>x.capital)<=0){toast('اكتب رأس مال الشركاء');return}
+  if(!ptSince){toast('اختر تاريخ بداية الشراكة');return}
+  snapshot();
+  const P=S.partners;
+  P.on=true;P.kind=ptKind;P.list=l;
+  if(ptSince!==(P.since?dateStr(P.since):''))P.since=new Date(ptSince+'T00:00:00').getTime();
+  save();closeSheet();render();toastUndo('تم حفظ الشركاء');
+}
+function ptOff(){
+  confirmBox('إلغاء الشراكة وإيقاف توزيع الأرباح؟',()=>{snapshot();S.partners.on=false;save();closeSheet();render();toastUndo('أُلغيت الشراكة')});
+}
+function pDrawSheet(pid){
+  const x=S.partners.list.find(p=>p.id===pid);
+  sheet('<h2>مسحوب: '+esc(x.name)+'</h2><label class="f">المبلغ</label><input id="pd_a" class="in" inputmode="decimal" autofocus><label class="f">ملاحظة (اختياري)</label><input id="pd_n" class="in"><p class="hint">يُخصم المبلغ من الصندوق المتوقع، ويُحسب من حصة الشريك.</p><button class="btn block" onclick="pDrawSave(\''+pid+'\')">تسجيل</button>');
+}
+function pDrawSave(pid){
+  const x=S.partners.list.find(p=>p.id===pid),a=r2(num($('#pd_a').value));
+  if(a<=0){toast('اكتب المبلغ');return}
+  const n=($('#pd_n').value||'').trim();
+  snapshot();
+  S.moves.push({id:uid(),ts:Date.now(),type:'partner',pid,amount:a,note:x.name+(n?' - '+n:'')});
+  save();closeSheet();render();toastUndo('سُجّل مسحوب '+x.name+': '+mt(a));
+}
+function pCapSheet(pid){
+  const x=S.partners.list.find(p=>p.id===pid);
+  sheet('<h2>زيادة رأس مال: '+esc(x.name)+'</h2><label class="f">المبلغ المضاف</label><input id="pc_a" class="in" inputmode="decimal" autofocus><label class="chk"><input type="checkbox" id="pc_cash" checked><span>أُدخل نقداً في الصندوق</span></label><p class="hint">يُستحسن تسوية الفترة قبل زيادة رأس المال، حتى لا تتغير حصص الفترة السابقة.</p><button class="btn block" onclick="pCapSave(\''+pid+'\')">تسجيل</button>');
+}
+function pCapSave(pid){
+  const x=S.partners.list.find(p=>p.id===pid),a=r2(num($('#pc_a').value));
+  if(a<=0){toast('اكتب المبلغ');return}
+  snapshot();
+  x.capital=r2(x.capital+a);
+  if($('#pc_cash').checked)S.moves.push({id:uid(),ts:Date.now(),type:'in',amount:a,note:'رأس مال: '+x.name});
+  save();closeSheet();render();toastUndo('زاد رأس مال '+x.name+' إلى '+mt(x.capital));
+}
+function partnersSettle(){
+  const c=pCalc();
+  warnBox('تسوية الفترة؟','سيُحفظ التوزيع الحالي (صافي '+mt(c.net)+') ثم يبدأ الحساب من جديد من الآن. تأكد أنك سلّمت كل شريك حصته قبل التسوية.','نعم، سوِّ الآن',()=>{
+    snapshot();
+    S.partners.hist.push({ts:Date.now(),from:c.from,net:c.net,rows:c.rows.map(r=>({name:r.p.name,share:r.share,wd:r.wd,left:r.left}))});
+    S.partners.since=Date.now();
+    save();closeSheet();render();toastUndo('تمت التسوية، وبدأت فترة جديدة');
+  });
+}
+function partnersReport(){
+  const c=pCalc(),P=S.partners,L=[];
+  L.push('بسم الله الرحمن الرحيم');
+  L.push('تقرير الشركاء - '+(S.settings.shop||'المحل'));
+  L.push(PK[P.kind]);
+  L.push('الفترة: من '+(c.from?dt(c.from):'البداية')+' إلى '+dt(Date.now()));
+  L.push('');
+  L.push('المبيعات: '+mt(c.st.rev));
+  L.push('تكلفة البضاعة المباعة: '+mt(c.st.cogs));
+  L.push('التالف والفاقد: '+mt(c.st.loss));
+  L.push('مصروفات المحل: '+mt(c.st.exp));
+  L.push('صافي '+(c.net>=0?'الربح':'الخسارة')+': '+mt(c.net));
+  L.push('');
+  c.rows.forEach(r=>{
+    L.push(r.p.name+':');
+    L.push('   رأس المال '+mt(r.p.capital)+' ('+fmt(r.cp*100,1)+'%) | نسبة الربح '+fmt(r.p.pct,1)+'%');
+    L.push('   '+(c.net>=0?'حصته من الربح: ':'حصته من الخسارة: ')+mt(r.share));
+    L.push('   المسحوب: '+mt(r.wd)+' | المتبقي له: '+mt(r.left));
+  });
+  L.push('');
+  L.push('الربح بحسب النسبة المتفق عليها، والخسارة بحسب رأس المال. والله أعلم.');
+  shareText('تقرير الشركاء',L.join('\n'));
+}
+
 /* ---------- الزكاة ---------- */
 const ZNUM=['cash','otherDebtsIn','shopDebts','metalPrice'];
 const stockValue=b=>sum(S.products,p=>p.qty*(b==='sell'?p.price:p.cost));
@@ -776,7 +909,7 @@ function viewZk(){
   return '<div class="pad">'+reminderCard(todayReminder())+'<div class="panel"><h3>النصاب</h3><div class="chips" style="margin-top:0"><button class="chip'+(s.metal==='gold'?' on':'')+'" onclick="zchip(\'metal\',\'gold\')">بالذهب (85 غراماً)</button><button class="chip'+(s.metal==='silver'?' on':'')+'" onclick="zchip(\'metal\',\'silver\')">بالفضة (595 غراماً)</button></div>'+inp('metalPrice','سعر غرام '+(s.metal==='gold'?'الذهب':'الفضة')+' اليوم بعملتك','خذ السعر من أي مصدر موثوق. النصاب بالفضة أقل، وهو أحوط للفقراء عند كثير من أهل العلم.')+'<div class="kv" id="znis" style="margin-top:8px"></div></div>'
   +'<div class="panel"><h3>الحول</h3><label class="f">تاريخ بلوغ مالك النصاب (بداية الحول)</label><input type="date" class="in" value="'+esc(s.hawlStart)+'" oninput="zset(\'hawlStart\',this.value)"><p class="hint" id="zhawl"></p></div>'
   +'<div class="panel"><h3>الأموال الزكوية</h3><label class="f">تقويم البضاعة</label><div class="chips" style="margin-top:0"><button class="chip'+(s.basis==='sell'?' on':'')+'" onclick="zchip(\'basis\',\'sell\')">بسعر البيع</button><button class="chip'+(s.basis==='cost'?' on':'')+'" onclick="zchip(\'basis\',\'cost\')">بسعر التكلفة</button></div><p class="hint">الأقرب أن تُقوَّم عروض التجارة بسعر السوق يوم الحول. قيمة البضاعة المسجلة: <b id="zstock"></b></p>'+inp('cash','النقد في الصندوق والبنك','')+inp('otherDebtsIn','ديون أخرى للمحل مرجوّة السداد (اختياري)','ديون العملاء الآجلة المسجّلة في التطبيق تُضاف تلقائياً.')+inp('shopDebts','ديون حالّة على المحل (موردون وغيرهم)','يخصمها كثير من العلماء المعاصرين من الوعاء، والمسألة محل اجتهاد.')+'</div>'
-  +'<div class="panel zres" id="zres"></div><p class="hint" style="padding-bottom:8px">الزكاة على مالك المحل، وهذا الحساب يساعدك في تجهيز الأرقام له. وهو استرشادي، فالأسلم عرضه على عالم أو جهة فتوى موثوقة في بلدك. والله أعلم.</p></div>';
+  +'<div class="panel zres" id="zres"></div><div id="zpart"></div><p class="hint" style="padding-bottom:8px">الزكاة على مالك المحل، وهذا الحساب يساعدك في تجهيز الأرقام له. وهو استرشادي، فالأسلم عرضه على عالم أو جهة فتوى موثوقة في بلدك. والله أعلم.</p></div>';
 }
 function updateZakat(){
   const r=zcalc(),s=S.settings;
@@ -795,6 +928,49 @@ function updateZakat(){
   else v='<h3>الزكاة الواجبة (2.5%)</h3><div class="big">'+money(r.zakat)+'</div><p class="hint" style="font-size:15px;color:var(--ink)">تقبّل الله منكم.</p>';
   v+='<div style="margin-top:8px"><div class="kv"><span>البضاعة</span><b>'+money(r.stock)+'</b></div><div class="kv"><span>النقد</span><b>'+money(s.cash)+'</b></div><div class="kv"><span>ديون مرجوّة للمحل</span><b>'+money(r.debtsIn)+'</b></div><div class="kv"><span>ناقص: ديون حالّة على المحل</span><b>'+money(s.shopDebts)+'</b></div><div class="kv"><span>وعاء الزكاة</span><b>'+money(r.base)+'</b></div></div>';
   set('#zres',v);
+  set('#zpart',pOn()?zPartnersHtml(r):'');
+}
+
+/* ---------- زكاة الشركاء ---------- */
+function zSplit(r){
+  const P=S.partners,c=pCalc(),cap=P.zbasis==='cap';
+  let w=c.rows.map(x=>cap?x.p.capital:Math.max(0,x.p.capital+x.left));
+  if(sum(w,x=>x)<=0)w=c.rows.map(x=>x.p.capital);
+  const t=sum(w,x=>x)||1;
+  return c.rows.map((x,i)=>{
+    const ratio=w[i]/t,baseShare=r.base*ratio;
+    return{name:x.p.name,ratio,baseShare,zakat:r.zakat*ratio,reach:r.nisab>0&&baseShare>=r.nisab};
+  });
+}
+function zbSet(k){S.partners.zbasis=k;save();render()}
+function zPartnersHtml(r){
+  const P=S.partners,cap=P.zbasis==='cap';
+  let h='<div class="panel"><h3>زكاة الشركاء</h3><p class="hint" style="margin-top:0">تُقسَّم زكاة المحل على الشركاء بحسب نصيب كل واحد من مال المحل.</p><div class="chips" style="margin-top:0"><button class="chip'+(!cap?' on':'')+'" onclick="zbSet(\'ent\')">رأس المال + الربح غير المسحوب</button><button class="chip'+(cap?' on':'')+'" onclick="zbSet(\'cap\')">رأس المال فقط</button></div>';
+  if(r.nisab<=0)return h+'<p class="hint">أدخل سعر الذهب أو الفضة في الأعلى أولاً.</p></div>';
+  const rows=zSplit(r);
+  rows.forEach(x=>{
+    h+='<div style="border-top:1px dashed var(--line);margin-top:10px;padding-top:8px"><b style="font-size:17px">'+esc(x.name)+'</b><div class="kv"><span>نصيبه من المال ('+fmt(x.ratio*100,1)+'%)</span><b>'+money(x.baseShare)+'</b></div><div class="kv"><span>زكاة نصيبه</span><b class="pos" style="font-size:19px">'+money(x.zakat)+'</b></div>'+(x.reach?'':'<p class="hint" style="margin-top:2px">نصيبه أقل من النصاب. انظر الملاحظة أدناه.</p>')+'</div>';
+  });
+  h+='<div class="kv" style="margin-top:8px"><span>مجموع الزكاة</span><b>'+money(r.zakat)+'</b></div>';
+  if(!r.due)h+='<p class="hint">مال المحل لم يبلغ النصاب الآن، فلا زكاة عليه.</p>';
+  h+='<button class="btn ghost block" onclick="zSplitReport()">إرسال حصص الزكاة للشركاء</button><p class="hint">يرى بعض العلماء أن الشريك الذي لا يبلغ نصيبه النصاب لا تلزمه الزكاة ما لم يكن عنده مال آخر يُضمّ إليه، ويرى آخرون أن مال الشركة يُزكّى كمال واحد. وللنظام الأساسي بينكما أثر في ذلك، فاسألوا عالماً ثقة. والله أعلم.</p></div>';
+  return h;
+}
+function zSplitReport(){
+  const r=zcalc(),P=S.partners,L=[];
+  L.push('بسم الله الرحمن الرحيم');
+  L.push('حصص زكاة المحل - '+(S.settings.shop||'المحل')+' ('+dt(Date.now())+')');
+  L.push('');
+  L.push('وعاء الزكاة: '+mt(r.base)+' | النصاب: '+mt(r.nisab));
+  L.push('مجموع الزكاة (2.5%): '+mt(r.zakat));
+  L.push('التقسيم بحسب: '+(P.zbasis==='cap'?'رأس المال فقط':'رأس المال + الربح غير المسحوب'));
+  L.push('');
+  zSplit(r).forEach(x=>{
+    L.push(x.name+': نصيبه '+fmt(x.ratio*100,1)+'% ('+mt(x.baseShare)+') | زكاته '+mt(x.zakat)+(x.reach?'':' | نصيبه دون النصاب'));
+  });
+  L.push('');
+  L.push('الحساب استرشادي، والله أعلم.');
+  shareText('حصص الزكاة',L.join('\n'));
 }
 
 /* ---------- الإعدادات والنسخ الاحتياطي ---------- */
