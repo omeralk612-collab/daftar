@@ -178,6 +178,7 @@ hr{border:0;border-top:1px solid var(--line);margin:18px 0 8px}
   .sheet{border-radius:22px;max-width:620px;max-height:86vh;animation:pop .15s ease-out}
   #toast{bottom:40px}
 }
+.wtag{display:inline-block;align-self:flex-start;font-size:12px;background:var(--info-soft);color:var(--info);border-radius:99px;padding:1px 9px;margin-top:2px;line-height:1.6}
 </style>
 </head>
 <body>
@@ -199,11 +200,11 @@ const sum=(a,f)=>a.reduce((t,x)=>t+f(x),0);
 const DAY=864e5;
 const U={piece:'قطعة',kg:'كغ',carton:'كرتون',box:'علبة'};
 const REASONS=['تلف أو عفن','انتهاء صلاحية','كسر أو سقوط','فقد أو سرقة','أخذ بإذن صاحب المحل','أخرى'];
-const MT={expense:'مصروف للمحل',advance:'سلفة أو مسحوب بإذن',in:'نقد أُضيف للصندوق',goods:'شراء بضاعة',partner:'مسحوب شريك'};
+const MT={expense:'مصروف للمحل',advance:'سلفة أو مسحوب بإذن',in:'نقد أُضيف للصندوق',goods:'شراء بضاعة',partner:'مسحوب شريك',wallet:'مسحوب مستثمر',wexp:'مصروف على محفظة'};
 
 /* ---------- الحالة والحفظ ---------- */
 const KEY='daftar-almahal-v1';
-const blank=()=>({v:2,settings:{shop:'محلي',currency:'',basis:'sell',metal:'gold',metalPrice:0,hawlStart:'',cash:0,otherDebtsIn:0,shopDebts:0,cashBase:null,theme:'emerald',view:'grid',watchWords:'',lastBackup:0,stocktake:null},products:[],sales:[],spoils:[],purchases:[],debts:[],moves:[],closes:[],partners:{on:false,kind:'inan',since:0,zbasis:'ent',list:[],hist:[]},checks:{date:'',done:{}}});
+const blank=()=>({v:2,settings:{shop:'محلي',currency:'',basis:'sell',metal:'gold',metalPrice:0,hawlStart:'',cash:0,otherDebtsIn:0,shopDebts:0,cashBase:null,theme:'emerald',view:'grid',watchWords:'',lastBackup:0,stocktake:null},products:[],sales:[],spoils:[],purchases:[],debts:[],moves:[],closes:[],partners:{on:false,kind:'inan',since:0,zbasis:'ent',list:[],hist:[]},wallets:[],checks:{date:'',done:{}}});
 let S=blank();
 const money=n=>'<bdi dir="ltr">'+fmt(n)+'</bdi>'+(S.settings.currency?' '+esc(S.settings.currency):'');
 const smoney=(sg,n)=>'<bdi dir="ltr">'+sg+fmt(n)+'</bdi>'+(S.settings.currency?' '+esc(S.settings.currency):'');
@@ -403,7 +404,7 @@ function drawGrid(){
 function tile(p){
   const c=cart.find(x=>x.pid===p.id),out=p.qty<=0,low=!out&&p.qty<=p.min;
   const im=IMGS[p.id];
-  return '<button class="tile'+(im?' pic':'')+(out?' out':'')+(c?' sel':'')+'" onclick="tapProduct(\''+p.id+'\')">'+(im?'<img class="ti" src="'+im+'" alt="">':'')+'<span class="tn">'+esc(p.name)+'</span><span class="tp">'+fmt(p.price)+' <small>/ '+U[p.unit]+'</small></span><span class="ts'+(low?' low':'')+'">'+(out?'✖ نفد':(low?'⚠ ':'')+'المتبقي '+fmt(p.qty,3)+' '+U[p.unit])+'</span>'+(c?'<span class="badge">'+fmt(c.qty,3)+'</span>':'')+'</button>';
+  return '<button class="tile'+(im?' pic':'')+(out?' out':'')+(c?' sel':'')+'" onclick="tapProduct(\''+p.id+'\')">'+(im?'<img class="ti" src="'+im+'" alt="">':'')+'<span class="tn">'+esc(p.name)+'</span>'+(p.w?'<span class="wtag">'+esc(wName(p.w))+'</span>':'')+'<span class="tp">'+fmt(p.price)+' <small>/ '+U[p.unit]+'</small></span><span class="ts'+(low?' low':'')+'">'+(out?'✖ نفد':(low?'⚠ ':'')+'المتبقي '+fmt(p.qty,3)+' '+U[p.unit])+'</span>'+(c?'<span class="badge">'+fmt(c.qty,3)+'</span>':'')+'</button>';
 }
 function tapProduct(id){
   const p=prod(id);if(!p)return;
@@ -493,7 +494,7 @@ function checkout(){
   }
   const cust=payCust.trim();
   if(debt>0&&!cust){toast('اكتب اسم العميل لتسجيل الدين');return}
-  const items=cart.map(c=>{const p=prod(c.pid);p.qty=r3(p.qty-c.qty);return{pid:p.id,name:p.name,unit:p.unit,qty:c.qty,price:p.price,cost:p.cost}});
+  const items=cart.map(c=>{const p=prod(c.pid);p.qty=r3(p.qty-c.qty);return{pid:p.id,name:p.name,unit:p.unit,qty:c.qty,price:p.price,cost:p.cost,w:p.w||''}});
   const cogs=sum(items,i=>i.qty*i.cost);
   const sale={id:uid(),ts:Date.now(),items,total,gross,cashIn,discount:disc,cogs,method:debt>0?'credit':'cash',customer:debt>0?cust:'',due:debt>0?payDue:''};
   S.sales.push(sale);
@@ -506,8 +507,8 @@ function checkout(){
 
 /* ---------- تبويب المخزون ---------- */
 function viewInv(){
-  const v=sum(S.products,p=>p.qty*p.cost);
-  return '<div class="pad">'+reminderCard(todayReminder())+'<div class="bar"><input id="qi" class="search" placeholder="ابحث في المخزون" aria-label="بحث في المخزون" value="'+esc(q.inv)+'" oninput="q.inv=this.value;drawInv()"><button class="btn" style="white-space:nowrap" onclick="productForm()">+ صنف</button></div>'+(S.products.length?'<div class="bar" style="justify-content:space-between;margin-top:8px"><span class="hint" style="margin:0">قيمة المخزون بالتكلفة: <b>'+money(v)+'</b></span><button class="chip sm" onclick="orderList()">قائمة الطلب</button></div>':'')+'<div id="invlist" class="list"></div></div>';
+  const v=sum(S.products.filter(p=>!p.w),p=>p.qty*p.cost),vw=sum(S.products.filter(p=>p.w),p=>p.qty*p.cost);
+  return '<div class="pad">'+reminderCard(todayReminder())+'<div class="bar"><input id="qi" class="search" placeholder="ابحث في المخزون" aria-label="بحث في المخزون" value="'+esc(q.inv)+'" oninput="q.inv=this.value;drawInv()"><button class="btn" style="white-space:nowrap" onclick="productForm()">+ صنف</button></div>'+(S.products.length?'<div class="bar" style="justify-content:space-between;margin-top:8px"><span class="hint" style="margin:0">قيمة مخزون المحل بالتكلفة: <b>'+money(v)+'</b>'+(vw>0?' | بضاعة المحافظ: <b>'+money(vw)+'</b>':'')+'</span><button class="chip sm" onclick="orderList()">قائمة الطلب</button></div>':'')+'<div id="invlist" class="list"></div></div>';
 }
 function expDays(p){if(!p.expiry)return null;return Math.ceil((new Date(p.expiry+'T23:59:59')-Date.now())/DAY)}
 function flags(p){
@@ -519,7 +520,7 @@ function flags(p){
 function invRow(p){
   const fl=flags(p).map(f=>'<span class="tag '+f.c+'">'+f.t+'</span>').join(' ');
   const im=IMGS[p.id];
-  return '<button class="item" onclick="productMenu(\''+p.id+'\')"><div class="ir">'+(im?'<img class="thumb" src="'+im+'" alt="">':'')+'<div><b>'+esc(p.name)+'</b><div class="sub"><span>تكلفة '+fmt(p.cost)+'</span><span>بيع '+fmt(p.price)+'</span></div>'+fl+'</div></div><div class="qv"><b>'+fmt(p.qty,3)+'</b><span>'+U[p.unit]+'</span></div></button>';
+  return '<button class="item" onclick="productMenu(\''+p.id+'\')"><div class="ir">'+(im?'<img class="thumb" src="'+im+'" alt="">':'')+'<div><b>'+esc(p.name)+'</b>'+(p.w?' <span class="wtag">محفظة '+esc(wName(p.w))+'</span>':'')+'<div class="sub"><span>تكلفة '+fmt(p.cost)+'</span><span>بيع '+fmt(p.price)+'</span></div>'+fl+'</div></div><div class="qv"><b>'+fmt(p.qty,3)+'</b><span>'+U[p.unit]+'</span></div></button>';
 }
 function drawInv(){
   const el=$('#invlist');if(!el)return;
@@ -540,7 +541,7 @@ function productMenu(id){
 function productForm(id){
   const p=id?prod(id):null;formImg=null;formId=id||'';
   const fld=(k,l,v,ph)=>'<div><label class="f">'+l+'</label><input id="pf_'+k+'" class="in" inputmode="decimal" value="'+(v===''||v==null?'':v)+'" placeholder="'+(ph||'')+'"></div>';
-  sheet('<h2>'+(p?'تعديل الصنف':'صنف جديد')+'</h2><div class="photo"><div class="prev" id="pf_prev"></div><div class="pbtns"><label class="chip" for="pf_file">التقاط أو اختيار صورة</label><input id="pf_file" type="file" accept="image/*" hidden onchange="pickImg(this)"><button class="chip" onclick="clearImg()">إزالة الصورة</button></div></div><label class="f">اسم الصنف</label><input id="pf_name" class="in" value="'+esc(p?p.name:'')+'" autofocus><div class="two"><div><label class="f">وحدة البيع</label><select id="pf_unit" class="in">'+Object.keys(U).map(k=>'<option value="'+k+'"'+((p?p.unit:'piece')===k?' selected':'')+'>'+U[k]+'</option>').join('')+'</select></div>'+fld('qty','الكمية الحالية',p?p.qty:'','0')+'</div><div class="two">'+fld('cost','سعر الشراء للوحدة',p?p.cost:'','0')+fld('price','سعر البيع للوحدة',p?p.price:'','0')+'</div><div class="two">'+fld('min','نبّهني إذا قلّ عن',p?p.min:'','0')+'<div><label class="f">تاريخ الانتهاء (اختياري)</label><input id="pf_exp" type="date" class="in" value="'+(p&&p.expiry?p.expiry:'')+'"></div></div><button class="btn block" onclick="saveProduct(\''+(id||'')+'\')">حفظ الصنف</button>');
+  sheet('<h2>'+(p?'تعديل الصنف':'صنف جديد')+'</h2><div class="photo"><div class="prev" id="pf_prev"></div><div class="pbtns"><label class="chip" for="pf_file">التقاط أو اختيار صورة</label><input id="pf_file" type="file" accept="image/*" hidden onchange="pickImg(this)"><button class="chip" onclick="clearImg()">إزالة الصورة</button></div></div><label class="f">اسم الصنف</label><input id="pf_name" class="in" value="'+esc(p?p.name:'')+'" autofocus>'+(S.wallets.some(w=>w.on)?'<label class="f">لمن هذه البضاعة؟</label><select id="pf_w" class="in"><option value="">للمحل</option>'+S.wallets.filter(w=>w.on||(p&&p.w===w.id)).map(w=>'<option value="'+w.id+'"'+(p&&p.w===w.id?' selected':'')+'>محفظة '+esc(w.name)+'</option>').join('')+'</select>':'')+'<div class="two"><div><label class="f">وحدة البيع</label><select id="pf_unit" class="in">'+Object.keys(U).map(k=>'<option value="'+k+'"'+((p?p.unit:'piece')===k?' selected':'')+'>'+U[k]+'</option>').join('')+'</select></div>'+fld('qty','الكمية الحالية',p?p.qty:'','0')+'</div><div class="two">'+fld('cost','سعر الشراء للوحدة',p?p.cost:'','0')+fld('price','سعر البيع للوحدة',p?p.price:'','0')+'</div><div class="two">'+fld('min','نبّهني إذا قلّ عن',p?p.min:'','0')+'<div><label class="f">تاريخ الانتهاء (اختياري)</label><input id="pf_exp" type="date" class="in" value="'+(p&&p.expiry?p.expiry:'')+'"></div></div><button class="btn block" onclick="saveProduct(\''+(id||'')+'\')">حفظ الصنف</button>');
   showPrev();
 }
 /* تنبيه الأصناف التي قد لا يجوز بيعها. للتذكير فقط وليس فتوى */
@@ -560,7 +561,7 @@ function saveProduct(id){
   if(!name){toast('اكتب اسم الصنف');return}
   if(price<=0){toast('اكتب سعر البيع');return}
   if(S.products.some(x=>x.name===name&&x.id!==id)){toast('هذا الصنف موجود مسبقاً');return}
-  const data={name,unit:g('unit'),qty:r3(Math.max(0,num(g('qty')))),cost:num(g('cost')),price,min:num(g('min')),expiry:g('exp')};
+  const data={name,unit:g('unit'),qty:r3(Math.max(0,num(g('qty')))),cost:num(g('cost')),price,min:num(g('min')),expiry:g('exp'),w:$('#pf_w')?$('#pf_w').value:(id&&prod(id)?prod(id).w||'':'')};
   const w=watch(name);
   if(w){
     pendingP={id,data};
@@ -585,7 +586,7 @@ function delProduct(id){
 function buySheet(id){
   const p=prod(id);curId=id;bmode='u';buyPay='till';
   const fl=(i,l,v)=>'<div><label class="f">'+l+'</label><input id="'+i+'" class="in" inputmode="decimal" value="'+(v||'')+'" oninput="calcBuy()"></div>';
-  sheet('<h2>شراء: '+esc(p.name)+'</h2><div class="chips"><button class="chip on" id="bm_u" onclick="buyMode(\'u\')">بالوحدة ('+U[p.unit]+')</button><button class="chip" id="bm_c" onclick="buyMode(\'c\')">بالكرتون</button></div><div id="buy_u" class="two">'+fl('b_q','الكمية ('+U[p.unit]+')','')+fl('b_c','سعر الوحدة',p.cost)+'</div><div id="buy_c" class="two" hidden>'+fl('b_n','عدد الكراتين','')+fl('b_k','الكمية داخل الكرتون ('+U[p.unit]+')','')+fl('b_p','سعر الكرتون','')+'</div><div class="panel" id="buy_sum"></div><label class="f">سعر البيع الجديد (اختياري)</label><input id="b_s" class="in" inputmode="decimal" value="'+p.price+'"><label class="f">طريقة الدفع للمورد</label><div class="chips"><button class="chip on" id="bp_t" onclick="buyPayMode(\'till\')">من الصندوق</button><button class="chip" id="bp_n" onclick="buyPayMode(\'none\')">لا يمس الصندوق</button></div><button class="btn block" onclick="saveBuy()">تسجيل الشراء</button>');
+  sheet('<h2>شراء: '+esc(p.name)+'</h2><div class="chips"><button class="chip on" id="bm_u" onclick="buyMode(\'u\')">بالوحدة ('+U[p.unit]+')</button><button class="chip" id="bm_c" onclick="buyMode(\'c\')">بالكرتون</button></div><div id="buy_u" class="two">'+fl('b_q','الكمية ('+U[p.unit]+')','')+fl('b_c','سعر الوحدة',p.cost)+'</div><div id="buy_c" class="two" hidden>'+fl('b_n','عدد الكراتين','')+fl('b_k','الكمية داخل الكرتون ('+U[p.unit]+')','')+fl('b_p','سعر الكرتون','')+'</div><div class="panel" id="buy_sum"></div><label class="f">سعر البيع الجديد (اختياري)</label><input id="b_s" class="in" inputmode="decimal" value="'+p.price+'"><label class="f">طريقة الدفع للمورد</label><div class="chips"><button class="chip on" id="bp_t" onclick="buyPayMode(\'till\')">من الصندوق</button><button class="chip" id="bp_n" onclick="buyPayMode(\'none\')">لا يمس الصندوق</button></div>'+(p.w?'<p class="hint">هذه بضاعة محفظة '+esc(wName(p.w))+'. إن كان الدفع من الصندوق فتأكد أنك أدخلت رأس ماله نقداً في الصندوق.</p>':'')+'<button class="btn block" onclick="saveBuy()">تسجيل الشراء</button>');
   calcBuy();
 }
 function buyPayMode(m){buyPay=m;$('#bp_t').classList.toggle('on',m==='till');$('#bp_n').classList.toggle('on',m==='none')}
@@ -621,7 +622,7 @@ function saveSpoil(id){
   if(qty>p.qty+1e-9){toast('الكمية أكبر من المتوفر');return}
   snapshot();
   p.qty=r3(p.qty-qty);
-  S.spoils.push({id:uid(),ts:Date.now(),pid:p.id,name:p.name,unit:p.unit,qty,cost:p.cost,reason:$('#s_r').value});
+  S.spoils.push({id:uid(),ts:Date.now(),pid:p.id,name:p.name,unit:p.unit,qty,cost:p.cost,w:p.w||'',reason:$('#s_r').value});
   save();closeSheet();render();toastUndo('سُجّل، والخسارة '+mt(qty*p.cost));
 }
 
@@ -711,7 +712,7 @@ function saveStocktake(){
   S.products.forEach(p=>{
     const e=$('#cn_'+p.id);if(!e||e.value.trim()==='')return;
     const a=r3(Math.max(0,num(e.value))),d=r3(a-p.qty);n++;
-    if(d<0){S.spoils.push({id:uid(),ts:Date.now(),pid:p.id,name:p.name,unit:p.unit,qty:-d,cost:p.cost,reason:'فرق جرد (نقص)'});short+=-d*p.cost}
+    if(d<0){S.spoils.push({id:uid(),ts:Date.now(),pid:p.id,name:p.name,unit:p.unit,qty:-d,cost:p.cost,w:p.w||'',reason:'فرق جرد (نقص)'});short+=-d*p.cost}
     else if(d>0)over+=d*p.cost;
     p.qty=a;
   });
@@ -729,10 +730,26 @@ function rangeFrom(){
   if(period==='month')return new Date(n.getFullYear(),n.getMonth(),1).getTime();
   return 0;
 }
+function saleParts(s){
+  const gross=sum(s.items,i=>i.price*i.qty),r=gross>0?s.total/gross:1,o={shop:{rev:0,cogs:0},w:{}};
+  s.items.forEach(i=>{
+    const k=i.w||'',rv=i.price*i.qty*r,cg=i.cost*i.qty;
+    if(!k){o.shop.rev+=rv;o.shop.cogs+=cg}
+    else{const x=o.w[k]||(o.w[k]={rev:0,cogs:0});x.rev+=rv;x.cogs+=cg}
+  });
+  return o;
+}
 function stats(from){
   const sales=S.sales.filter(s=>s.ts>=from),sp=S.spoils.filter(s=>s.ts>=from),mv=S.moves.filter(m=>m.ts>=from);
-  const rev=sum(sales,s=>s.total),cogs=sum(sales,s=>s.cogs),loss=sum(sp,s=>s.qty*s.cost),exp=sum(mv.filter(m=>m.type==='expense'),m=>m.amount);
-  return{sales,sp,mv,rev,cogs,loss,exp,net:rev-cogs-loss-exp,cashSales:sum(sales,cashInOf),creditSales:sum(sales,s=>s.total-cashInOf(s)),disc:sum(sales,s=>s.discount||0)};
+  const parts=sales.map(saleParts);
+  const rev=sum(parts,x=>x.shop.rev),cogs=sum(parts,x=>x.shop.cogs);
+  const wRev=sum(parts,x=>sum(Object.values(x.w),y=>y.rev));
+  const loss=sum(sp.filter(x=>!x.w),x=>x.qty*x.cost),exp=sum(mv.filter(m=>m.type==='expense'),m=>m.amount);
+  const share=sales.map((s,i)=>s.total>0?parts[i].shop.rev/s.total:1);
+  const cashSales=sales.reduce((t,s,i)=>t+cashInOf(s)*share[i],0);
+  const creditSales=sales.reduce((t,s,i)=>t+(s.total-cashInOf(s))*share[i],0);
+  const disc=sales.reduce((t,s,i)=>t+(s.discount||0)*share[i],0);
+  return{sales,sp,mv,rev,cogs,loss,exp,wRev,net:rev-cogs-loss-exp,cashSales,creditSales,disc};
 }
 function setPeriod(p){period=p;render()}
 function summaryToday(){
@@ -755,8 +772,9 @@ function viewRep(){
   const st=stats(rangeFrom());
   const P=[['today','اليوم'],['week','7 أيام'],['month','هذا الشهر'],['all','الكل']];
   let h='<div class="pad">'+reminderCard(todayReminder())+summaryToday()+'<h3 class="sech" style="margin-top:16px">التقرير حسب الفترة</h3><div class="chips" style="margin-top:0">'+P.map(x=>'<button class="chip'+(period===x[0]?' on':'')+'" onclick="setPeriod(\''+x[0]+'\')">'+x[1]+'</button>').join('')+'</div>';
-  h+='<div class="panel" id="p_profit"><h3>صافي الربح</h3><div class="big '+(st.net>=0?'pos':'neg')+'">'+money(st.net)+'</div><div class="kv"><span>المبيعات ('+st.sales.length+' عملية)</span><b>'+money(st.rev)+'</b></div>'+(st.disc>0?'<div class="kv"><span>منها خصومات مُنحت للزبائن</span><b>'+money(st.disc)+'</b></div>':'')+'<div class="kv"><span>تكلفة البضاعة المباعة</span><b>'+money(st.cogs)+'</b></div><div class="kv"><span>التالف والفاقد</span><b class="'+(st.loss>0?'neg':'')+'">'+money(st.loss)+'</b></div><div class="kv"><span>مصروفات المحل</span><b>'+money(st.exp)+'</b></div>'+(st.rev>0&&st.loss>0?'<p class="hint">التالف والفاقد يساوي '+fmt(st.loss/st.rev*100,1)+'% من المبيعات.</p>':'')+'</div>';
+  h+='<div class="panel" id="p_profit"><h3>صافي الربح</h3><div class="big '+(st.net>=0?'pos':'neg')+'">'+money(st.net)+'</div><div class="kv"><span>مبيعات المحل ('+st.sales.length+' عملية)</span><b>'+money(st.rev)+'</b></div>'+(st.wRev>0?'<div class="kv"><span>مبيعات بضاعة المحافظ (ليست من ربح المحل)</span><b>'+money(st.wRev)+'</b></div>':'')+''+(st.disc>0?'<div class="kv"><span>منها خصومات مُنحت للزبائن</span><b>'+money(st.disc)+'</b></div>':'')+'<div class="kv"><span>تكلفة البضاعة المباعة</span><b>'+money(st.cogs)+'</b></div><div class="kv"><span>التالف والفاقد</span><b class="'+(st.loss>0?'neg':'')+'">'+money(st.loss)+'</b></div><div class="kv"><span>مصروفات المحل</span><b>'+money(st.exp)+'</b></div>'+(st.rev>0&&st.loss>0?'<p class="hint">التالف والفاقد يساوي '+fmt(st.loss/st.rev*100,1)+'% من المبيعات.</p>':'')+'</div>';
   h+=partnersPanel();
+  h+=walletsPanel();
   if(st.sp.length){
     const by={};st.sp.forEach(s=>{by[s.reason]=(by[s.reason]||0)+s.qty*s.cost});
     h+='<details class="panel"><summary><b>التالف والفاقد حسب السبب</b></summary>'+Object.keys(by).map(k=>'<div class="kv"><span>'+esc(k)+'</span><b>'+money(by[k])+'</b></div>').join('')+'</details>';
@@ -798,6 +816,7 @@ function ownerReport(kind){
   L.push('');
   L.push('المبيعات: '+mt(st.rev)+' ('+st.sales.length+' عملية)');
   L.push('   نقداً: '+mt(st.cashSales)+' | آجل: '+mt(st.creditSales));
+  if(st.wRev>0)L.push('مبيعات بضاعة المحافظ (ليست من ربح المحل): '+mt(st.wRev));
   if(st.disc>0)L.push('   خصومات مُنحت للزبائن: '+mt(st.disc));
   L.push('تكلفة البضاعة المباعة: '+mt(st.cogs));
   L.push('التالف والفاقد: '+mt(st.loss));
@@ -953,9 +972,134 @@ function partnersReport(){
   shareText('تقرير الشركاء',L.join('\n'));
 }
 
+/* ---------- محافظ المستثمرين (مضاربة مقيّدة) ---------- */
+const wName=id=>{const w=S.wallets.find(x=>x.id===id);return w?w.name:''};
+const wById=id=>S.wallets.find(x=>x.id===id);
+function wCalc(W){
+  const from=W.since||0;
+  let rev=0,cogs=0;
+  S.sales.filter(s=>s.ts>=from).forEach(s=>{const x=saleParts(s).w[W.id];if(x){rev+=x.rev;cogs+=x.cogs}});
+  const loss=sum(S.spoils.filter(x=>x.ts>=from&&x.w===W.id),x=>x.qty*x.cost);
+  const wexp=sum(S.moves.filter(m=>m.type==='wexp'&&m.wid===W.id&&m.ts>=from),m=>m.amount);
+  const wd=sum(S.moves.filter(m=>m.type==='wallet'&&m.wid===W.id&&m.ts>=from),m=>m.amount);
+  const net=r2(rev-cogs-loss-wexp),carry=W.carry||0,eff=r2(net+carry);
+  const msh=eff>0?r2(eff*W.mpct/100):0,ish=eff>0?r2(eff-msh):0;
+  const claim=r2(W.capital+(eff>=0?ish:eff));
+  return{from,rev:r2(rev),cogs:r2(cogs),loss:r2(loss),wexp:r2(wexp),wd:r2(wd),net,carry,eff,msh,ish,claim,left:r2(claim-wd),stockCost:r2(sum(S.products.filter(p=>p.w===W.id),p=>p.qty*p.cost))};
+}
+function walletsPanel(){
+  const list=S.wallets.filter(w=>w.on);
+  let h='<div class="panel"><h3>محافظ المستثمرين</h3>';
+  if(!list.length)return h+'<p class="hint" style="margin-top:0">إن دفع لك أحد مالاً لتتاجر له به في بضاعة معينة (مضاربة)، فأضف له محفظة. تُحسب أرباح بضاعته وحدها وتُفصل عن ربح المحل.</p><button class="btn ghost block" onclick="walletForm()">إضافة محفظة</button></div>';
+  list.forEach(w=>{
+    const c=wCalc(w),pc=100-w.mpct;
+    h+='<div style="border-top:1px dashed var(--line);margin-top:10px;padding-top:8px"><b style="font-size:17px">محفظة '+esc(w.name)+'</b><div class="hint" style="margin-top:2px">'+(w.goods?esc(w.goods)+' | ':'')+'منذ '+dt(c.from)+'</div>';
+    h+='<div class="kv"><span>رأس المال</span><b>'+money(w.capital)+'</b></div><div class="kv"><span>بضاعة المحفظة بالتكلفة</span><b>'+money(c.stockCost)+'</b></div><div class="kv"><span>مبيعات الفترة</span><b>'+money(c.rev)+'</b></div>';
+    h+='<div class="kv"><span>صافي '+(c.net>=0?'الربح':'الخسارة')+'</span><b class="'+(c.net>=0?'pos':'neg')+'">'+money(c.net)+'</b></div>';
+    if(c.carry<0)h+='<div class="kv"><span>خسارة سابقة تُجبر قبل الربح</span><b class="neg">'+money(c.carry)+'</b></div>';
+    h+='<div class="kv"><span>حصتك ('+fmt(w.mpct,1)+'%)</span><b>'+money(c.msh)+'</b></div><div class="kv"><span>حصته ('+fmt(pc,1)+'%)</span><b class="'+(c.eff>=0?'pos':'neg')+'">'+money(c.eff>=0?c.ish:c.eff)+'</b></div><div class="kv"><span>المسحوب</span><b>'+money(c.wd)+'</b></div><div class="kv"><span><b>المتبقي له</b> (رأس ماله + حصته − المسحوب)</span><b style="font-size:19px">'+money(c.left)+'</b></div>';
+    h+='<div class="chips" style="margin-top:4px"><button class="chip sm" onclick="wDrawSheet(\''+w.id+'\')">تسجيل مسحوب</button><button class="chip sm" onclick="wCapSheet(\''+w.id+'\')">زيادة رأس المال</button><button class="chip sm" onclick="wExpSheet(\''+w.id+'\')">مصروف للمحفظة</button></div>';
+    h+='<div class="menu" style="margin-top:10px"><button class="btn ghost" onclick="walletReport(\''+w.id+'\')">تقرير المحفظة</button><button class="btn ghost" onclick="walletSettle(\''+w.id+'\')">تسوية الفترة</button><button class="btn ghost" onclick="walletForm(\''+w.id+'\')">تعديل المحفظة</button></div></div>';
+  });
+  h+='<button class="btn ghost block" onclick="walletForm()">إضافة محفظة أخرى</button>';
+  return h+'<p class="hint">الربح بالنسبة المتفق عليها بعد جبر أي خسارة سابقة، والخسارة على صاحب المال ما لم تقصّر أو تخالف الشرط. ولا يُحمَّل على المحفظة من مصروفات المحل إلا ما سجّلتَه لها. وزكاة بضاعة المحفظة على صاحب المال، ولا تدخل في زكاة المحل هنا. وأرباح البيع الآجل تُحسب عند البيع. والله أعلم.</p></div>';
+}
+function walletForm(id){
+  const w=id?wById(id):null;
+  sheet('<h2>'+(w?'تعديل المحفظة':'محفظة مستثمر جديدة')+'</h2><label class="f">اسم صاحب المال</label><input id="wf_n" class="in" value="'+esc(w?w.name:'')+'" placeholder="مثال: أخي أحمد" autofocus><label class="f">نوع البضاعة المتفق عليها</label><input id="wf_g" class="in" value="'+esc(w?w.goods:'')+'" placeholder="مثال: الشاي والسكر"><div class="two"><div><label class="f">رأس المال</label><input id="wf_c" class="in" inputmode="decimal" value="'+(w?w.capital:'')+'"></div><div><label class="f">نسبتك من الربح %</label><input id="wf_p" class="in" inputmode="decimal" value="'+(w?w.mpct:'')+'"></div></div><label class="f">تاريخ بداية المضاربة</label><input id="wf_d" type="date" class="in" value="'+(w?dateStr(w.since):todayStr())+'">'+(w?'':'<label class="chk"><input type="checkbox" id="wf_cash" checked><span>أدخلتُ هذا المال نقداً في الصندوق</span></label>')+'<p class="hint">الربح بنسبة شائعة تتفقان عليها، والخسارة على صاحب المال ما لم تقصّر أو تخالف الشرط. ولا تضمن له رأس ماله ولا ربحاً.</p><button class="btn block" onclick="walletSave(\''+(id||'')+'\')">حفظ</button>'+(w?'<button class="btn ghost block" onclick="walletOff(\''+id+'\')">إيقاف المحفظة</button>':''));
+}
+function walletSave(id){
+  const n=($('#wf_n').value||'').trim(),g=($('#wf_g').value||'').trim(),c=r2(Math.max(0,num($('#wf_c').value))),pc=r2(num($('#wf_p').value)),d=$('#wf_d').value;
+  if(!n){toast('اكتب اسم صاحب المال');return}
+  if(pc<=0||pc>=100){toast('نسبتك من الربح بين 1 و 99%');return}
+  if(!id&&c<=0){toast('اكتب رأس المال');return}
+  if(!d){toast('اختر تاريخ البداية');return}
+  snapshot();
+  if(id){const w=wById(id);w.name=n;w.goods=g;w.capital=c;w.mpct=pc;if(d!==dateStr(w.since))w.since=new Date(d+'T00:00:00').getTime()}
+  else{
+    S.wallets.push({id:uid(),name:n,goods:g,capital:c,mpct:pc,since:new Date(d+'T00:00:00').getTime(),carry:0,on:true,hist:[]});
+    if($('#wf_cash')&&$('#wf_cash').checked)S.moves.push({id:uid(),ts:Date.now(),type:'in',amount:c,note:'رأس مال محفظة: '+n});
+  }
+  save();closeSheet();render();toastUndo('تم حفظ المحفظة');
+}
+function walletOff(id){
+  confirmBox('إيقاف هذه المحفظة وإخفاؤها؟',()=>{snapshot();wById(id).on=false;save();closeSheet();render();toastUndo('أُوقفت المحفظة')});
+}
+function wDrawSheet(id){
+  const w=wById(id);
+  sheet('<h2>مسحوب: '+esc(w.name)+'</h2><label class="f">المبلغ</label><input id="wd_a" class="in" inputmode="decimal" autofocus><label class="f">ملاحظة (اختياري)</label><input id="wd_n" class="in"><p class="hint">يُخصم من الصندوق المتوقع ومن المتبقي له.</p><button class="btn block" onclick="wDrawSave(\''+id+'\')">تسجيل</button>');
+}
+function wDrawSave(id){
+  const w=wById(id),a=r2(num($('#wd_a').value));
+  if(a<=0){toast('اكتب المبلغ');return}
+  const n=($('#wd_n').value||'').trim();
+  snapshot();
+  S.moves.push({id:uid(),ts:Date.now(),type:'wallet',wid:id,amount:a,note:w.name+(n?' - '+n:'')});
+  save();closeSheet();render();toastUndo('سُجّل مسحوب '+w.name+': '+mt(a));
+}
+function wCapSheet(id){
+  const w=wById(id);
+  sheet('<h2>زيادة رأس مال: '+esc(w.name)+'</h2><label class="f">المبلغ المضاف</label><input id="wc_a" class="in" inputmode="decimal" autofocus><label class="chk"><input type="checkbox" id="wc_cash" checked><span>أُدخل نقداً في الصندوق</span></label><p class="hint">يُستحسن تسوية الفترة قبل زيادة رأس المال.</p><button class="btn block" onclick="wCapSave(\''+id+'\')">تسجيل</button>');
+}
+function wCapSave(id){
+  const w=wById(id),a=r2(num($('#wc_a').value));
+  if(a<=0){toast('اكتب المبلغ');return}
+  snapshot();
+  w.capital=r2(w.capital+a);
+  if($('#wc_cash').checked)S.moves.push({id:uid(),ts:Date.now(),type:'in',amount:a,note:'رأس مال محفظة: '+w.name});
+  save();closeSheet();render();toastUndo('زاد رأس مال '+w.name+' إلى '+mt(w.capital));
+}
+function wExpSheet(id){
+  const w=wById(id);
+  sheet('<h2>مصروف على محفظة: '+esc(w.name)+'</h2><label class="f">المبلغ</label><input id="we_a" class="in" inputmode="decimal" autofocus><label class="f">البيان (مثل: نقل بضاعته)</label><input id="we_n" class="in"><p class="hint">يُخصم من الصندوق ومن ربح المحفظة وحدها، ولا يؤثر في ربح المحل.</p><button class="btn block" onclick="wExpSave(\''+id+'\')">تسجيل</button>');
+}
+function wExpSave(id){
+  const w=wById(id),a=r2(num($('#we_a').value));
+  if(a<=0){toast('اكتب المبلغ');return}
+  const n=($('#we_n').value||'').trim();
+  snapshot();
+  S.moves.push({id:uid(),ts:Date.now(),type:'wexp',wid:id,amount:a,note:w.name+(n?' - '+n:'')});
+  save();closeSheet();render();toastUndo('سُجّل المصروف: '+mt(a));
+}
+function walletSettle(id){
+  const w=wById(id),c=wCalc(w);
+  warnBox('تسوية المحفظة؟','سيُحفظ التوزيع الحالي (صافي '+mt(c.net)+'، حصتك '+mt(c.msh)+'، حصته '+mt(c.ish)+') ثم تبدأ فترة جديدة، ويُضاف إلى رأس ماله ما بقي من حصته غير المسحوب. استلم حصتك وسلّمه ما يريد سحبه قبل التسوية.','نعم، سوِّ الآن',()=>{
+    snapshot();
+    w.hist.push({ts:Date.now(),from:c.from,net:c.net,eff:c.eff,msh:c.msh,ish:c.ish,wd:c.wd});
+    if(c.eff>=0){w.capital=r2(Math.max(0,w.capital+c.ish-c.wd));w.carry=0}
+    else{w.capital=r2(Math.max(0,w.capital-c.wd));w.carry=c.eff}
+    w.since=Date.now();
+    save();closeSheet();render();toastUndo('تمت التسوية وبدأت فترة جديدة');
+  });
+}
+function walletReport(id){
+  const w=wById(id),c=wCalc(w),L=[];
+  L.push('بسم الله الرحمن الرحيم');
+  L.push('تقرير محفظة '+w.name+' - '+(S.settings.shop||'المحل'));
+  if(w.goods)L.push('البضاعة: '+w.goods);
+  L.push('الفترة: من '+dt(c.from)+' إلى '+dt(Date.now()));
+  L.push('');
+  L.push('رأس المال: '+mt(w.capital));
+  L.push('المبيعات: '+mt(c.rev)+' | تكلفة البضاعة المباعة: '+mt(c.cogs));
+  L.push('التالف: '+mt(c.loss)+' | مصروفات المحفظة: '+mt(c.wexp));
+  L.push('صافي '+(c.net>=0?'الربح':'الخسارة')+': '+mt(c.net));
+  if(c.carry<0)L.push('خسارة سابقة تُجبر أولاً: '+mt(c.carry));
+  L.push('حصة المضارب ('+fmt(w.mpct,1)+'%): '+mt(c.msh));
+  L.push('حصة صاحب المال ('+fmt(100-w.mpct,1)+'%): '+mt(c.eff>=0?c.ish:c.eff));
+  L.push('المسحوب: '+mt(c.wd));
+  L.push('المتبقي له (رأس ماله + حصته - المسحوب): '+mt(c.left));
+  L.push('');
+  const ps=S.products.filter(p=>p.w===id);
+  L.push('بضاعة المحفظة الحالية بالتكلفة: '+mt(c.stockCost));
+  ps.slice(0,15).forEach(p=>L.push('   '+p.name+': '+fmt(p.qty,3)+' '+U[p.unit]));
+  L.push('');
+  L.push('الربح بالنسبة المتفق عليها، والخسارة على صاحب المال ما لم يقصّر المضارب. والله أعلم.');
+  shareText('تقرير محفظة '+w.name,L.join('\n'));
+}
+
 /* ---------- الزكاة ---------- */
 const ZNUM=['cash','otherDebtsIn','shopDebts','metalPrice'];
-const stockValue=b=>sum(S.products,p=>p.qty*(b==='sell'?p.price:p.cost));
+const stockValue=b=>sum(S.products.filter(p=>!p.w),p=>p.qty*(b==='sell'?p.price:p.cost));
 function zcalc(){
   const s=S.settings,stock=stockValue(s.basis),appDebts=sum(openDebts(),debtLeft);
   const debtsIn=appDebts+s.otherDebtsIn,gross=stock+s.cash+debtsIn,base=Math.max(0,gross-s.shopDebts);
@@ -969,7 +1113,7 @@ function viewZk(){
   const inp=(k,l,h)=>'<label class="f">'+l+'</label><input class="in" inputmode="decimal" value="'+(s[k]||'')+'" oninput="zset(\''+k+'\',this.value)">'+(h?'<p class="hint">'+h+'</p>':'');
   return '<div class="pad">'+reminderCard(todayReminder())+'<div class="panel"><h3>النصاب</h3><div class="chips" style="margin-top:0"><button class="chip'+(s.metal==='gold'?' on':'')+'" onclick="zchip(\'metal\',\'gold\')">بالذهب (85 غراماً)</button><button class="chip'+(s.metal==='silver'?' on':'')+'" onclick="zchip(\'metal\',\'silver\')">بالفضة (595 غراماً)</button></div>'+inp('metalPrice','سعر غرام '+(s.metal==='gold'?'الذهب':'الفضة')+' اليوم بعملتك','خذ السعر من أي مصدر موثوق. النصاب بالفضة أقل، وهو أحوط للفقراء عند كثير من أهل العلم.')+'<div class="kv" id="znis" style="margin-top:8px"></div></div>'
   +'<div class="panel"><h3>الحول</h3><label class="f">تاريخ بلوغ مالك النصاب (بداية الحول)</label><input type="date" class="in" value="'+esc(s.hawlStart)+'" oninput="zset(\'hawlStart\',this.value)"><p class="hint" id="zhawl"></p></div>'
-  +'<div class="panel"><h3>الأموال الزكوية</h3><label class="f">تقويم البضاعة</label><div class="chips" style="margin-top:0"><button class="chip'+(s.basis==='sell'?' on':'')+'" onclick="zchip(\'basis\',\'sell\')">بسعر البيع</button><button class="chip'+(s.basis==='cost'?' on':'')+'" onclick="zchip(\'basis\',\'cost\')">بسعر التكلفة</button></div><p class="hint">الأقرب أن تُقوَّم عروض التجارة بسعر السوق يوم الحول. قيمة البضاعة المسجلة: <b id="zstock"></b></p>'+inp('cash','النقد في الصندوق والبنك','')+inp('otherDebtsIn','ديون أخرى للمحل مرجوّة السداد (اختياري)','ديون العملاء الآجلة المسجّلة في التطبيق تُضاف تلقائياً.')+inp('shopDebts','ديون حالّة على المحل (موردون وغيرهم)','يخصمها كثير من العلماء المعاصرين من الوعاء، والمسألة محل اجتهاد.')+'</div>'
+  +'<div class="panel"><h3>الأموال الزكوية</h3><label class="f">تقويم البضاعة</label><div class="chips" style="margin-top:0"><button class="chip'+(s.basis==='sell'?' on':'')+'" onclick="zchip(\'basis\',\'sell\')">بسعر البيع</button><button class="chip'+(s.basis==='cost'?' on':'')+'" onclick="zchip(\'basis\',\'cost\')">بسعر التكلفة</button></div><p class="hint">الأقرب أن تُقوَّم عروض التجارة بسعر السوق يوم الحول. قيمة البضاعة المسجلة: <b id="zstock"></b></p>'+inp('cash','النقد في الصندوق والبنك',S.wallets.some(w=>w.on)?'مال المستثمرين في الصندوق ليس من مال المحل، فاستثنِه من النقد هنا.':'')+inp('otherDebtsIn','ديون أخرى للمحل مرجوّة السداد (اختياري)','ديون العملاء الآجلة المسجّلة في التطبيق تُضاف تلقائياً.')+inp('shopDebts','ديون حالّة على المحل (موردون وغيرهم)','يخصمها كثير من العلماء المعاصرين من الوعاء، والمسألة محل اجتهاد.')+'</div>'
   +'<div class="panel zres" id="zres"></div><div id="zpart"></div><p class="hint" style="padding-bottom:8px">الزكاة على مالك المحل، وهذا الحساب يساعدك في تجهيز الأرقام له. وهو استرشادي، فالأسلم عرضه على عالم أو جهة فتوى موثوقة في بلدك. والله أعلم.</p></div>';
 }
 function updateZakat(){
